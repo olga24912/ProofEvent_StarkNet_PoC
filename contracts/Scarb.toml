@@ -9,3 +9,8 @@ starknet = "2.8.0"
 [lib]
 casm = true
 name = "event_emitter"
+
+# Starknet contract target: required so sncast can find artifacts (e.g. starknet_artifacts.json).
+# sierra = true is enough; sncast compiles Sierra to CASM itself (casm here would be redundant).
+[[target.starknet-contract]]
+sierra = true

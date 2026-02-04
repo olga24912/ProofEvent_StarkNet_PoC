@@ -28,8 +28,7 @@ This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed a
    ```bash
    sncast account create \
      --name my_account \
-     --network sepolia \
-     --add-profile
+     --network sepolia 
    ```
    This will:
    - Generate a new account keypair and save it to `~/.starknet_accounts/starknet_open_zeppelin_accounts.json`
@@ -38,9 +37,7 @@ This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed a
 
 2. **Fund your account on Sepolia testnet**:
    - Use a StarkNet Sepolia faucet to send testnet ETH to `<ACCOUNT_ADDRESS>`:
-     - https://starknet-faucet.vercel.app/
-     - https://faucet.quicknode.com/starknet/sepolia
-     - Or any other StarkNet Sepolia faucet
+     - https://faucet.starknet.io/
    - Wait for the transaction to be confirmed (check on https://sepolia.starkscan.co/)
 
 3. **Deploy the account to StarkNet Sepolia**:
@@ -51,20 +48,27 @@ This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed a
    ```
    This will deploy your account contract to the network. Note the transaction hash.
 
-4. **Deploy the contract using `sncast`** (from the `contracts/` directory).
+4. **Build and deploy the contract using `sncast`** (from the `contracts/` directory).
 
-   Use `--package event_emitter` so that `sncast` finds the contract in the Scarb package:
+   - Ensure the contract is built. From the repo root:
+     ```bash
+     cd contracts
+     scarb build
+     ```
+   - Deploy (sncast will declare first if needed). Use `--package event_emitter` so sncast finds the contract:
+     ```bash
+     sncast \
+       --account my_account \
+       --package event_emitter \
+       deploy \
+       --network sepolia \
+       --contract-name event_emitter::event_emitter
+     ```
+   If sncast reports that it cannot find `event_emitter::event_emitter` in `starknet_artifacts.json`, run **once** from `contracts/`:
    ```bash
-   cd contracts
-
-   sncast \
-     --account my_account \
-     --package event_emitter \
-     deploy \
-     --network sepolia \
-     --contract-name event_emitter::event_emitter
+   snforge build
    ```
-   The command will declare the contract (if not declared yet) and deploy it via the Universal Deployer Contract (UDC).
+   then run the `sncast deploy` command again. The Starknet contract target in `Scarb.toml` (`[[target.starknet-contract]]`) plus a Scarb/Forge build produces the artifacts sncast expects.
 
    In the output, note down at least:
    - **Contract Address** – `<CONTRACT_ADDRESS>`
