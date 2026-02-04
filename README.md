@@ -1,0 +1,94 @@
+## StarkNet Event Proofs PoC
+
+This repository demonstrates how to:
+- deploy a minimal StarkNet contract that emits a simple event;
+- fetch this event from a StarkNet JSON-RPC endpoint using a Rust script;
+- verify that the event really belongs to a given block via another Rust script.
+
+### Step 1. Build and check the contract locally
+
+The contract lives in `contracts/` and is written in Cairo 2.
+
+1. **Install Cairo / Scarb toolchain** (if you don't have it yet):
+   - follow the official guide: `https://docs.swmansion.com/scarb/download`
+2. **Build the contract:**
+   ```bash
+   cd contracts
+   scarb build
+   ```
+   You should see build artifacts appear under `target/dev/`.
+
+Once this step works (the contract builds without errors), you can move on to **Step 2 – deploy and call `emit_value` on a StarkNet testnet**.
+
+### Step 2. Deploy to StarkNet testnet and emit an event
+
+This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed automatically by `starkup`.
+
+1. **Create a local account using `sncast`** (if you don't have one yet):
+   ```bash
+   sncast account create \
+     --name my_account \
+     --network sepolia \
+     --add-profile
+   ```
+   This will:
+   - Generate a new account keypair and save it to `~/.starknet_accounts/starknet_open_zeppelin_accounts.json`
+   - Add a profile named `my_account` to your local `snfoundry.toml` (if it exists) or create one
+   - Output the account address (save it as `<ACCOUNT_ADDRESS>`)
+
+2. **Fund your account on Sepolia testnet**:
+   - Use a StarkNet Sepolia faucet to send testnet ETH to `<ACCOUNT_ADDRESS>`:
+     - https://starknet-faucet.vercel.app/
+     - https://faucet.quicknode.com/starknet/sepolia
+     - Or any other StarkNet Sepolia faucet
+   - Wait for the transaction to be confirmed (check on https://sepolia.starkscan.co/)
+
+3. **Deploy the account to StarkNet Sepolia**:
+   ```bash
+   sncast account deploy \
+     --name my_account \
+     --network sepolia
+   ```
+   This will deploy your account contract to the network. Note the transaction hash.
+
+4. **Deploy the contract using `sncast`** (from the `contracts/` directory).
+
+   Use `--package event_emitter` so that `sncast` finds the contract in the Scarb package:
+   ```bash
+   cd contracts
+
+   sncast \
+     --account my_account \
+     --package event_emitter \
+     deploy \
+     --network sepolia \
+     --contract-name event_emitter::event_emitter
+   ```
+   The command will declare the contract (if not declared yet) and deploy it via the Universal Deployer Contract (UDC).
+
+   In the output, note down at least:
+   - **Contract Address** – `<CONTRACT_ADDRESS>`
+   - **Deploy Transaction Hash** – `<DEPLOY_TX_HASH>`
+
+5. **Call `emit_value` so that the contract emits an event**:
+   ```bash
+   sncast \
+     --account my_account \
+     invoke \
+     --network sepolia \
+     --contract-address <CONTRACT_ADDRESS> \
+     --function emit_value \
+     --calldata 42
+   ```
+
+   This sends a transaction that calls `emit_value(42)` and emits the `ValueEmitted` event with:
+   - `from` = caller's address (your account),
+   - `value` = `42`.
+
+   From the output, note down:
+   - **Invoke Transaction Hash** – `<INVOKE_TX_HASH>`
+   - optionally the **block hash/number** where this transaction was included.
+
+These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will be used later by the Rust scripts:
+- one script will query the StarkNet RPC for events;
+- another script will verify that the event really belongs to the given block.
