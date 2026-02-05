@@ -113,6 +113,31 @@ async fn get_events(
         let path = "event.json";
         fs::write(path, serde_json::to_string_pretty(ev)?).with_context(|| format!("write {path}"))?;
         eprintln!("Saved event to {}", path);
+
+        let block_number = ev.get("block_number").and_then(|v| v.as_u64()).context("event has no block_number")?;
+        let block_body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "starknet_getBlockWithTxHashes",
+            "params": { "block_id": {"block_number": block_number} },
+            "id": 1
+        });
+        eprintln!("--- curl ---\ncurl -X POST {} -H 'Content-Type: application/json' -d '{}'\n", rpc_url, serde_json::to_string(&block_body.clone())?);
+        let block_resp = client
+            .post(rpc_url)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&block_body)?)
+            .send()
+            .await?;
+        let block_text = block_resp.text().await?;
+        let block_json: serde_json::Value = serde_json::from_str(&block_text).context("block response is not JSON")?;
+        if let Some(err) = block_json.get("error") {
+            bail!("RPC getBlockWithTxHashes error: {}", err);
+        }
+        let block_result = block_json.get("result").context("block response has no result")?;
+        let header_path = "block_header.json";
+        fs::write(header_path, serde_json::to_string_pretty(block_result)?).with_context(|| format!("write {header_path}"))?;
+        eprintln!("Saved block to {}", header_path);
+
         println!("{}", ev);
     } else {
         println!("No events");
