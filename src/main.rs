@@ -112,35 +112,40 @@ fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Result<Felt> {
     Ok(poseidon_hash_many(&[from_f, tx_f, keys_h, data_h]))
 }
 
-/// Sparse Merkle tree: height 64, leaves 0..n = event hashes, rest = 0.
-/// Root = subtree_hash(0, 64).
+/// Events commitment = root of a height-64 binary Merkle tree; leaf at index i = event hash of
+/// the i'th event; empty leaves = 0. Spec: https://docs.starknet.io/learn/protocol/blocks
+/// Sparse: we only walk nodes on paths from the n non-zero leaves; whole zero subtrees
+/// are replaced by precomputed empty_root[depth] — O(n + height) time instead of 2^64.
 fn events_merkle_root(event_hashes: &[Felt], n: usize) -> Felt {
-    const HEIGHT: u32 = 64;
-    let mut empty = vec![Felt::ZERO; (HEIGHT + 1) as usize];
+    const HEIGHT: u32 = 64; // StarkNet spec: "roots of height-64 binary Merkle Patricia tries"
+    let mut empty_root = vec![Felt::ZERO; (HEIGHT + 1) as usize];
     for d in 1..=HEIGHT {
-        let prev = empty[(d - 1) as usize];
-        empty[d as usize] = poseidon_hash(prev, prev);
+        let prev = empty_root[(d - 1) as usize];
+        empty_root[d as usize] = poseidon_hash(prev, prev);
     }
     fn subtree_hash(
         start: u64,
         depth: u32,
         hashes: &[Felt],
         n: usize,
-        empty: &[Felt],
+        empty_root: &[Felt],
     ) -> Felt {
+        if start >= n as u64 {
+            return empty_root[depth as usize];
+        }
         if depth == 0 {
-            return if start < n as u64 {
-                hashes[start as usize]
-            } else {
-                empty[0]
-            };
+            return hashes[start as usize];
         }
         let half = 1u64 << (depth - 1);
-        let left = subtree_hash(start, depth - 1, hashes, n, empty);
-        let right = subtree_hash(start + half, depth - 1, hashes, n, empty);
+        let left = subtree_hash(start, depth - 1, hashes, n, empty_root);
+        let right = if start + half >= n as u64 {
+            empty_root[(depth - 1) as usize]
+        } else {
+            subtree_hash(start + half, depth - 1, hashes, n, empty_root)
+        };
         poseidon_hash(left, right)
     }
-    subtree_hash(0, HEIGHT, event_hashes, n, &empty)
+    subtree_hash(0, HEIGHT, event_hashes, n, &empty_root)
 }
 
 async fn get_events(
