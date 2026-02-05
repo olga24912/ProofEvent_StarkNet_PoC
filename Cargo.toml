@@ -1,0 +1,13 @@
+[package]
+name = "EventProofs_PoC"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+starknet = "0.17"
+toml = "0.8"

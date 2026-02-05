@@ -59,16 +59,11 @@ This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed a
      ```bash
      sncast \
        --account my_account \
-       --package event_emitter \
        deploy \
+       --package event_emitter \
        --network sepolia \
-       --contract-name event_emitter::event_emitter
+       --contract-name event_emitter
      ```
-   If sncast reports that it cannot find `event_emitter::event_emitter` in `starknet_artifacts.json`, run **once** from `contracts/`:
-   ```bash
-   snforge build
-   ```
-   then run the `sncast deploy` command again. The Starknet contract target in `Scarb.toml` (`[[target.starknet-contract]]`) plus a Scarb/Forge build produces the artifacts sncast expects.
 
    In the output, note down at least:
    - **Contract Address** – `<CONTRACT_ADDRESS>`
@@ -96,3 +91,19 @@ This guide assumes you use **Starknet Foundry**'s `sncast`, which is installed a
 These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will be used later by the Rust scripts:
 - one script will query the StarkNet RPC for events;
 - another script will verify that the event really belongs to the given block.
+
+### Step 3. Run the Rust script (config-based)
+
+1. Update `config.toml` with your real values:
+   ```toml
+   [get_events]
+   rpc_url = "https://your-rpc-url"
+   contract_address = "0x..."
+   from_block = 0
+   to_block = 0
+   ```
+
+2. Run:
+   ```bash
+   cargo run -- get-events --config config.toml
+   ```

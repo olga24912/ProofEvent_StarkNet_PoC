@@ -1,0 +1,5 @@
+[get_events]
+rpc_url = "https://example-rpc"
+contract_address = "0x123"
+from_block = 1
+to_block = 2
