@@ -1,5 +1,5 @@
 [get_events]
 rpc_url = "https://example-rpc"
-contract_address = "0x123"
-from_block = 1
-to_block = 2
+contract_address = "0x0387b62e702a722396a056e60b6affecebaddc258170446b07d57e47c541a0dd"
+from_block = 6195040
+to_block = 6195042
