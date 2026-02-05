@@ -103,6 +103,8 @@ These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will 
    to_block = 0
    ```
 
+   To use the faster `starknet_getEvents` API (one call per page), use an RPC that supports it, e.g. [Alchemy](https://www.alchemy.com/docs/chains/starknet/starknet-api-endpoints/starknet-get-events) (`https://starknet-mainnet.g.alchemy.com/v2/YOUR_KEY` or Sepolia). If the RPC does not support `starknet_getEvents`, the script falls back to fetching blocks and transaction receipts.
+
 2. Run:
    ```bash
    cargo run -- get-events --config config.toml
