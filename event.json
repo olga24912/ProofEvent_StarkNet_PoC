@@ -1,0 +1,15 @@
+{
+  "block_hash": "0x6aa418a5b2fc5e9e1b47b803d842a558c5240558cb9ade950fdc7172c467cc",
+  "block_number": 6195041,
+  "data": [
+    "0x2b"
+  ],
+  "event_index": 0,
+  "from_address": "0x387b62e702a722396a056e60b6affecebaddc258170446b07d57e47c541a0dd",
+  "keys": [
+    "0x2b0cdef3c28f9d954382f060df168ae56204d5937d2f0cd1fd9ce759afaf095",
+    "0x4322cec55a56b85793864e0cfd27a563849ac9209d4307621d65bcd616c1dd8"
+  ],
+  "transaction_hash": "0x6e0fadc3ff08f4358c38209be685dc07507ea7e631094fceaec07ab7021d969",
+  "transaction_index": 2
+}

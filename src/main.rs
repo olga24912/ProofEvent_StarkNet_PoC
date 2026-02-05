@@ -110,6 +110,9 @@ async fn get_events(
     let events = result.get("events").and_then(|v| v.as_array()).context("no events")?;
 
     if let Some(ev) = events.first() {
+        let path = "event.json";
+        fs::write(path, serde_json::to_string_pretty(ev)?).with_context(|| format!("write {path}"))?;
+        eprintln!("Saved event to {}", path);
         println!("{}", ev);
     } else {
         println!("No events");
