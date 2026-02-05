@@ -80,7 +80,8 @@ fn felt_from_hex(s: &str) -> Result<Felt> {
     Felt::from_hex(s).map_err(|e| anyhow::anyhow!("invalid felt hex {}: {}", s, e))
 }
 
-/// Event hash per StarkNet spec: h(from_address, tx_hash, h(keys), h(data))
+/// Event hash per sequencer: Poseidon(from_address, tx_hash, num_keys, key0, key1, ..., num_data, data0, data1, ...).
+/// Docs say h(emitter, tx_hash, h(keys), h(data)) but actual impl uses size-and-elements (see starknet_api event_commitment.rs).
 fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Result<Felt> {
     let from_addr = ev.get("from_address").and_then(|v| v.as_str()).context("event missing from_address")?;
     let keys: Vec<Felt> = ev
@@ -99,53 +100,73 @@ fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Result<Felt> {
         .collect::<Result<_>>()?;
     let from_f = felt_from_hex(from_addr)?;
     let tx_f = felt_from_hex(tx_hash)?;
-    let keys_h = if keys.is_empty() {
-        Felt::ZERO
-    } else {
-        poseidon_hash_many(&keys)
-    };
-    let data_h = if data.is_empty() {
-        Felt::ZERO
-    } else {
-        poseidon_hash_many(&data)
-    };
-    Ok(poseidon_hash_many(&[from_f, tx_f, keys_h, data_h]))
+    let mut elements: Vec<Felt> = vec![from_f, tx_f];
+    elements.push(Felt::from(keys.len() as u64));
+    elements.extend(keys.iter().copied());
+    elements.push(Felt::from(data.len() as u64));
+    elements.extend(data.iter().copied());
+    Ok(poseidon_hash_many(&elements))
 }
 
-/// Events commitment = root of a height-64 binary Merkle tree; leaf at index i = event hash of
-/// the i'th event; empty leaves = 0. Spec: https://docs.starknet.io/learn/protocol/blocks
-/// Sparse: we only walk nodes on paths from the n non-zero leaves; whole zero subtrees
-/// are replaced by precomputed empty_root[depth] — O(n + height) time instead of 2^64.
+/// Events commitment = root of height-64 Merkle–Patricia tree (sequencer uses this, not plain binary).
+/// Leaf at index i = event hash of the i'th event. Empty tree → ZERO.
+/// Node hash: binary = H(left, right); edge (single child) = H(child, 0) + n_zeros.
+enum SubTreeSplitting {
+    PartitionPoint(usize),
+    CommonZerosPrefix(u8),
+}
+
 fn events_merkle_root(event_hashes: &[Felt], n: usize) -> Felt {
-    const HEIGHT: u32 = 64; // StarkNet spec: "roots of height-64 binary Merkle Patricia tries"
-    let mut empty_root = vec![Felt::ZERO; (HEIGHT + 1) as usize];
-    for d in 1..=HEIGHT {
-        let prev = empty_root[(d - 1) as usize];
-        empty_root[d as usize] = poseidon_hash(prev, prev);
+    const TREE_HEIGHT: u8 = 64;
+    if n == 0 {
+        return Felt::ZERO;
     }
-    fn subtree_hash(
-        start: u64,
-        depth: u32,
-        hashes: &[Felt],
-        n: usize,
-        empty_root: &[Felt],
-    ) -> Felt {
-        if start >= n as u64 {
-            return empty_root[depth as usize];
-        }
-        if depth == 0 {
-            return hashes[start as usize];
-        }
-        let half = 1u64 << (depth - 1);
-        let left = subtree_hash(start, depth - 1, hashes, n, empty_root);
-        let right = if start + half >= n as u64 {
-            empty_root[(depth - 1) as usize]
-        } else {
-            subtree_hash(start + half, depth - 1, hashes, n, empty_root)
-        };
-        poseidon_hash(left, right)
+    let leaves: Vec<(u64, Felt)> = (0..n as u64).zip(event_hashes.iter().copied()).collect();
+
+    fn bit_at(key: u64, height: u8) -> bool {
+        ((key >> (63 - height)) & 1) == 1
     }
-    subtree_hash(0, HEIGHT, event_hashes, n, &empty_root)
+
+    fn get_hash(leaves: &[(u64, Felt)], height: u8) -> Felt {
+        if height == TREE_HEIGHT {
+            return leaves.first().expect("non-empty").1;
+        }
+        match get_splitting(leaves, height) {
+            SubTreeSplitting::PartitionPoint(pp) => get_binary_hash(leaves, height, pp),
+            SubTreeSplitting::CommonZerosPrefix(n_zeros) => get_edge_hash(leaves, height, n_zeros),
+        }
+    }
+
+    fn get_splitting(leaves: &[(u64, Felt)], height: u8) -> SubTreeSplitting {
+        let pp = leaves.partition_point(|e| !bit_at(e.0, height));
+        if pp < leaves.len() {
+            return SubTreeSplitting::PartitionPoint(pp);
+        }
+        let mut n_zeros = 1u8;
+        let mut h = height + 1;
+        while h < TREE_HEIGHT {
+            if bit_at(leaves.last().expect("non-empty").0, h) {
+                break;
+            }
+            n_zeros += 1;
+            h += 1;
+        }
+        SubTreeSplitting::CommonZerosPrefix(n_zeros)
+    }
+
+    fn get_edge_hash(leaves: &[(u64, Felt)], height: u8, n_zeros: u8) -> Felt {
+        let child = get_hash(leaves, height + n_zeros);
+        let child_and_path = poseidon_hash(child, Felt::ZERO);
+        child_and_path + Felt::from(n_zeros as u64)
+    }
+
+    fn get_binary_hash(leaves: &[(u64, Felt)], height: u8, partition_point: usize) -> Felt {
+        let zero_hash = get_hash(&leaves[..partition_point], height + 1);
+        let one_hash = get_hash(&leaves[partition_point..], height + 1);
+        poseidon_hash(zero_hash, one_hash)
+    }
+
+    get_hash(&leaves, 0)
 }
 
 async fn get_events(
