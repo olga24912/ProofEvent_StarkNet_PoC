@@ -1,9 +1,7 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde::Deserialize;
-use starknet::core::types::{BlockId, EventFilter, Felt};
-use starknet::providers::jsonrpc::HttpTransport;
-use starknet::providers::{JsonRpcClient, Provider};
+use starknet::core::types::Felt;
 use std::fs;
 
 #[derive(Parser)]
@@ -73,37 +71,71 @@ async fn run_get_events(
     from_block: u64,
     to_block: u64,
 ) -> Result<()> {
-    let transport = HttpTransport::new(url::Url::parse(rpc_url).context("invalid rpc_url")?);
-    let provider = JsonRpcClient::new(transport);
-
-    let address = Felt::from_hex(contract_address).context("invalid contract_address (expected hex)")?;
-    let filter = EventFilter {
-        from_block: Some(BlockId::Number(from_block)),
-        to_block: Some(BlockId::Number(to_block)),
-        address: Some(address),
-        keys: None,
-    };
+    Felt::from_hex(contract_address).context("invalid contract_address (expected hex)")?;
 
     const CHUNK_SIZE: u64 = 100;
     let mut continuation: Option<String> = None;
     let mut total = 0usize;
+    let client = reqwest::Client::new();
 
     loop {
-        let page = provider
-            .get_events(filter.clone(), continuation, CHUNK_SIZE)
+        let params = serde_json::json!({
+            "filter": {
+                "from_block": { "block_number": from_block },
+                "to_block": { "block_number": to_block },
+                "address": contract_address
+            },
+            "continuation_token": continuation,
+            "chunk_size": CHUNK_SIZE
+        });
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "starknet_getEvents",
+            "params": params,
+            "id": 1
+        });
+
+        let resp = client
+            .post(rpc_url)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&body).context("serialize request body")?)
+            .send()
             .await
-            .context("RPC get_events failed")?;
-        total += page.events.len();
-        for (i, ev) in page.events.iter().enumerate() {
-            println!("--- event {} ---", total - page.events.len() + i + 1);
-            println!("  block_hash: {:?}", ev.block_hash);
-            println!("  block_number: {:?}", ev.block_number);
-            println!("  transaction_hash: {:?}", ev.transaction_hash);
-            println!("  from_address: {:?}", ev.from_address);
-            println!("  keys: {:?}", ev.keys);
-            println!("  data: {:?}", ev.data);
+            .context("HTTP request failed")?;
+        let status = resp.status();
+        let response_text = resp.text().await.context("read response body")?;
+        println!("response_text: {}", response_text);
+
+        eprintln!("--- RPC response (status {}) ---", status);
+        const MAX_PRINT: usize = 4000;
+        if response_text.len() <= MAX_PRINT {
+            eprintln!("{}", response_text);
+        } else {
+            eprintln!("{}...", &response_text[..MAX_PRINT]);
         }
-        continuation = page.continuation_token;
+        eprintln!("--- end RPC response ---");
+
+        let json: serde_json::Value = serde_json::from_str(&response_text)
+            .context("RPC response is not valid JSON")?;
+        let result = json
+            .get("result")
+            .or_else(|| json.get("error"))
+            .ok_or_else(|| anyhow::anyhow!("RPC response has no 'result' or 'error'"))?;
+        if let Some(err) = json.get("error") {
+            bail!("RPC error: {}", err);
+        }
+        let events_arr = result
+            .get("events")
+            .and_then(|v| v.as_array())
+            .context("result.events missing or not array")?;
+        let continuation_token = result.get("continuation_token").and_then(|v| v.as_str()).map(String::from);
+
+        for (i, ev_val) in events_arr.iter().enumerate() {
+            total += 1;
+            println!("--- event {} ---", total);
+            println!("  raw: {}", ev_val);
+        }
+        continuation = continuation_token;
         if continuation.is_none() {
             break;
         }
