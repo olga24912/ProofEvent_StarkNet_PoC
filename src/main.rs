@@ -57,54 +57,43 @@ async fn get_events(
     to_block: u64,
 ) -> Result<()> {
     let client = reqwest::Client::new();
-    let mut continuation: Option<String> = None;
-    const CHUNK: u64 = 100;
-    let mut total = 0usize;
+    let filter = serde_json::json!({
+        "from_block": { "block_number": from_block },
+        "to_block": { "block_number": to_block },
+        "address": contract_address,
+        "chunk_size": 1,
+    });
+    let body = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "starknet_getEvents",
+        "params": { "filter": filter },
+        "id": 1
+    });
+    let body_bytes = serde_json::to_string(&body)?;
+    eprintln!("--- Request ---\nPOST {}\n\n{}", rpc_url, serde_json::to_string_pretty(&body)?);
+    eprintln!("--- curl ---\ncurl -X POST {} -H 'Content-Type: application/json' -d '{}'\n", rpc_url, body_bytes);
 
-    loop {
-        let filter = serde_json::json!({
-            "from_block": { "block_number": from_block },
-            "to_block": { "block_number": to_block },
-            "address": contract_address,
-            "chunk_size": CHUNK,
-            "continuation_token": continuation
-        });
-        let body = serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "starknet_getEvents",
-            "params": { "filter": filter },
-            "id": 1
-        });
-        let body_bytes = serde_json::to_string(&body)?;
-        eprintln!("--- Request ---\nPOST {}\n\n{}", rpc_url, serde_json::to_string_pretty(&body)?);
-        eprintln!("--- curl ---\ncurl -X POST {} -H 'Content-Type: application/json' -d '{}'\n", rpc_url, body_bytes);
+    let resp = client
+        .post(rpc_url)
+        .header("Content-Type", "application/json")
+        .body(body_bytes)
+        .send()
+        .await?;
+    let text = resp.text().await?;
+    eprintln!("--- Response ---\n{}\n", text);
+    let json: serde_json::Value = serde_json::from_str(&text).context("response is not JSON")?;
 
-        let resp = client
-            .post(rpc_url)
-            .header("Content-Type", "application/json")
-            .body(body_bytes)
-            .send()
-            .await?;
-        let text = resp.text().await?;
-        eprintln!("--- Response ---\n{}\n", text);
-        let json: serde_json::Value = serde_json::from_str(&text).context("response is not JSON")?;
-
-        if let Some(err) = json.get("error") {
-            bail!("RPC error: {}", err);
-        }
-        let result = json.get("result").context("no result")?;
-        let events = result.get("events").and_then(|v| v.as_array()).context("no events")?;
-
-        for ev in events {
-            total += 1;
-            println!("--- event {} ---\n{}", total, ev);
-        }
-        continuation = result.get("continuation_token").and_then(|v| v.as_str()).map(String::from);
-        if continuation.is_none() {
-            break;
-        }
+    if let Some(err) = json.get("error") {
+        bail!("RPC error: {}", err);
     }
-    println!("Total: {}", total);
+    let result = json.get("result").context("no result")?;
+    let events = result.get("events").and_then(|v| v.as_array()).context("no events")?;
+
+    if let Some(ev) = events.first() {
+        println!("{}", ev);
+    } else {
+        println!("No events");
+    }
     Ok(())
 }
 
