@@ -13,7 +13,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Fetch events via starknet_getEvents
+    /// Fetch one event via starknet_getEvents
     GetEvents {
         #[arg(long)]
         config: Option<String>,
@@ -26,11 +26,24 @@ enum Commands {
         #[arg(long)]
         to_block: Option<u64>,
     },
+    /// Verify that an event belongs to a given block (block hash + block header)
+    VerifyEvent {
+        #[arg(long)]
+        config: Option<String>,
+        #[arg(long)]
+        block_hash: Option<String>,
+        #[arg(long)]
+        event: Option<String>,
+        #[arg(long)]
+        block_header: Option<String>,
+    },
 }
 
 #[derive(Debug, Deserialize)]
 struct Config {
     get_events: GetEventsConfig,
+    #[serde(default)]
+    verify_event: Option<VerifyEventConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +52,13 @@ struct GetEventsConfig {
     contract_address: String,
     from_block: u64,
     to_block: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct VerifyEventConfig {
+    block_hash: String,
+    event: String,
+    block_header: String,
 }
 
 fn load_config(path: &str) -> Result<Config> {
@@ -97,6 +117,23 @@ async fn get_events(
     Ok(())
 }
 
+fn verify_event(block_hash: &str, event_path: &str, block_header_path: &str) -> Result<()> {
+    let event_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(event_path).with_context(|| format!("read event: {event_path}"))?)
+            .with_context(|| format!("parse event JSON: {event_path}"))?;
+    let header_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(block_header_path).with_context(|| format!("read block header: {block_header_path}"))?)
+            .with_context(|| format!("parse block header JSON: {block_header_path}"))?;
+
+    eprintln!("Block hash (arg):  {}", block_hash);
+    eprintln!("Event (from file): {}", serde_json::to_string_pretty(&event_json)?);
+    eprintln!("Block header keys: {:?}", header_json.as_object().map(|o| o.keys().collect::<Vec<_>>()));
+
+    // TODO: verify event is in block (match block_hash, compute/check commitment)
+    println!("verify-event: stub (not yet implemented)");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
@@ -117,6 +154,19 @@ fn main() -> Result<()> {
 
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(get_events(&rpc_url, &contract_address, from_block, to_block))?;
+        }
+        Commands::VerifyEvent {
+            config,
+            block_hash,
+            event,
+            block_header,
+        } => {
+            let cfg = config.as_deref().map(load_config).transpose()?;
+            let cfg_verify = cfg.as_ref().and_then(|c| c.verify_event.as_ref());
+            let block_hash = resolve(block_hash, cfg_verify.map(|c| c.block_hash.clone()), "block_hash")?;
+            let event = resolve(event, cfg_verify.map(|c| c.event.clone()), "event")?;
+            let block_header = resolve(block_header, cfg_verify.map(|c| c.block_header.clone()), "block_header")?;
+            verify_event(&block_hash, &event, &block_header)?;
         }
     }
     Ok(())

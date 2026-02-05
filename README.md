@@ -101,6 +101,11 @@ These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will 
    contract_address = "0x..."
    from_block = 0
    to_block = 0
+
+   [verify_event]
+   block_hash = "0x..."
+   event = "event.json"
+   block_header = "block_header.json"
    ```
 
    To use the faster `starknet_getEvents` API (one call per page), use an RPC that supports it, e.g. [Alchemy](https://www.alchemy.com/docs/chains/starknet/starknet-api-endpoints/starknet-get-events) (`https://starknet-mainnet.g.alchemy.com/v2/YOUR_KEY` or Sepolia). If the RPC does not support `starknet_getEvents`, the script falls back to fetching blocks and transaction receipts.
@@ -109,3 +114,14 @@ These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will 
    ```bash
    cargo run -- get-events --config config.toml
    ```
+   Save the printed event to a file, e.g. `event.json`.
+
+### Step 4. Verify event belongs to block (stub)
+
+To check that an event really belongs to a given block, set `[verify_event]` in `config.toml` (see above) and run:
+
+   ```bash
+   cargo run -- verify-event --config config.toml
+   ```
+
+   You can override any value from the CLI: `--block-hash`, `--event`, `--block-header`. The verification logic (commitment check) is not yet implemented; the command currently only loads and prints the inputs.
