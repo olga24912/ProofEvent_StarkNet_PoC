@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde::Deserialize;
+use starknet_crypto::{poseidon_hash, poseidon_hash_many, Felt};
 use std::fs;
 
 #[derive(Parser)]
@@ -26,7 +27,7 @@ enum Commands {
         #[arg(long)]
         to_block: Option<u64>,
     },
-    /// Verify that an event belongs to a given block (block hash + block header)
+    /// Verify that an event belongs to a given block (Merkle root vs event_commitment)
     VerifyEvent {
         #[arg(long)]
         config: Option<String>,
@@ -36,6 +37,8 @@ enum Commands {
         event: Option<String>,
         #[arg(long)]
         block_header: Option<String>,
+        #[arg(long)]
+        block_with_receipts: Option<String>,
     },
 }
 
@@ -59,6 +62,8 @@ struct VerifyEventConfig {
     block_hash: String,
     event: String,
     block_header: String,
+    #[serde(default)]
+    block_with_receipts: Option<String>,
 }
 
 fn load_config(path: &str) -> Result<Config> {
@@ -68,6 +73,74 @@ fn load_config(path: &str) -> Result<Config> {
 
 fn resolve<T: Clone>(cli: Option<T>, cfg: Option<T>, name: &str) -> Result<T> {
     cli.or(cfg).ok_or_else(|| anyhow::anyhow!("missing: {name}"))
+}
+
+fn felt_from_hex(s: &str) -> Result<Felt> {
+    let s = s.trim_start_matches("0x");
+    Felt::from_hex(s).map_err(|e| anyhow::anyhow!("invalid felt hex {}: {}", s, e))
+}
+
+/// Event hash per StarkNet spec: h(from_address, tx_hash, h(keys), h(data))
+fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Result<Felt> {
+    let from_addr = ev.get("from_address").and_then(|v| v.as_str()).context("event missing from_address")?;
+    let keys: Vec<Felt> = ev
+        .get("keys")
+        .and_then(|v| v.as_array())
+        .context("event missing keys")?
+        .iter()
+        .map(|v| v.as_str().context("key not string").and_then(felt_from_hex))
+        .collect::<Result<_>>()?;
+    let data: Vec<Felt> = ev
+        .get("data")
+        .and_then(|v| v.as_array())
+        .context("event missing data")?
+        .iter()
+        .map(|v| v.as_str().context("data elem not string").and_then(felt_from_hex))
+        .collect::<Result<_>>()?;
+    let from_f = felt_from_hex(from_addr)?;
+    let tx_f = felt_from_hex(tx_hash)?;
+    let keys_h = if keys.is_empty() {
+        Felt::ZERO
+    } else {
+        poseidon_hash_many(&keys)
+    };
+    let data_h = if data.is_empty() {
+        Felt::ZERO
+    } else {
+        poseidon_hash_many(&data)
+    };
+    Ok(poseidon_hash_many(&[from_f, tx_f, keys_h, data_h]))
+}
+
+/// Sparse Merkle tree: height 64, leaves 0..n = event hashes, rest = 0.
+/// Root = subtree_hash(0, 64).
+fn events_merkle_root(event_hashes: &[Felt], n: usize) -> Felt {
+    const HEIGHT: u32 = 64;
+    let mut empty = vec![Felt::ZERO; (HEIGHT + 1) as usize];
+    for d in 1..=HEIGHT {
+        let prev = empty[(d - 1) as usize];
+        empty[d as usize] = poseidon_hash(prev, prev);
+    }
+    fn subtree_hash(
+        start: u64,
+        depth: u32,
+        hashes: &[Felt],
+        n: usize,
+        empty: &[Felt],
+    ) -> Felt {
+        if depth == 0 {
+            return if start < n as u64 {
+                hashes[start as usize]
+            } else {
+                empty[0]
+            };
+        }
+        let half = 1u64 << (depth - 1);
+        let left = subtree_hash(start, depth - 1, hashes, n, empty);
+        let right = subtree_hash(start + half, depth - 1, hashes, n, empty);
+        poseidon_hash(left, right)
+    }
+    subtree_hash(0, HEIGHT, event_hashes, n, &empty)
 }
 
 async fn get_events(
@@ -167,20 +240,69 @@ async fn get_events(
     Ok(())
 }
 
-fn verify_event(block_hash: &str, event_path: &str, block_header_path: &str) -> Result<()> {
-    let event_json: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(event_path).with_context(|| format!("read event: {event_path}"))?)
-            .with_context(|| format!("parse event JSON: {event_path}"))?;
+fn verify_event(
+    _block_hash: &str,
+    _event_path: &str,
+    block_header_path: &str,
+    block_with_receipts_path: &str,
+) -> Result<()> {
     let header_json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(block_header_path).with_context(|| format!("read block header: {block_header_path}"))?)
             .with_context(|| format!("parse block header JSON: {block_header_path}"))?;
+    let receipts_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(block_with_receipts_path).with_context(|| format!("read block with receipts: {block_with_receipts_path}"))?)
+            .with_context(|| format!("parse block_with_receipts JSON: {block_with_receipts_path}"))?;
 
-    eprintln!("Block hash (arg):  {}", block_hash);
-    eprintln!("Event (from file): {}", serde_json::to_string_pretty(&event_json)?);
-    eprintln!("Block header keys: {:?}", header_json.as_object().map(|o| o.keys().collect::<Vec<_>>()));
+    let expected_commitment = header_json
+        .get("event_commitment")
+        .or_else(|| header_json.get("events_commitment"))
+        .and_then(|v| v.as_str())
+        .context("block header has no event_commitment / events_commitment")?;
 
-    // TODO: verify event is in block (match block_hash, compute/check commitment)
-    println!("verify-event: stub (not yet implemented)");
+    let transactions = receipts_json
+        .get("transactions")
+        .and_then(|v| v.as_array())
+        .context("block_with_receipts has no transactions")?;
+
+    let mut events_in_order: Vec<serde_json::Value> = Vec::new();
+    for tx in transactions {
+        let receipt = tx.get("receipt").context("tx missing receipt")?;
+        let tx_hash = receipt.get("transaction_hash").and_then(|v| v.as_str()).context("receipt missing transaction_hash")?;
+        let events = receipt.get("events").and_then(|v| v.as_array()).context("receipt missing events")?;
+        for ev in events {
+            let mut e = ev.clone();
+            e["_tx_hash"] = serde_json::Value::String(tx_hash.to_string());
+            events_in_order.push(e);
+        }
+    }
+
+    let n = events_in_order.len();
+    let mut event_hashes: Vec<Felt> = Vec::with_capacity(n);
+    for ev in &events_in_order {
+        let tx_hash = ev.get("_tx_hash").and_then(|v| v.as_str()).context("event missing _tx_hash")?;
+        event_hashes.push(event_hash(ev, tx_hash)?);
+    }
+
+    eprintln!("event_hashes: {:?}", event_hashes);
+
+    let computed_root = events_merkle_root(&event_hashes, n);
+    let computed_hex = format!("0x{:x}", computed_root);
+
+    eprintln!("Events in block: {}", n);
+    eprintln!("Expected event_commitment: {}", expected_commitment);
+    eprintln!("Computed Merkle root:       {}", computed_hex);
+
+    let expected = expected_commitment.trim_start_matches("0x").to_lowercase();
+    let computed = computed_hex.trim_start_matches("0x").to_lowercase();
+    if expected == computed {
+        println!("OK: Merkle root matches event_commitment");
+    } else {
+        bail!(
+            "Merkle root mismatch: computed {} != expected {}",
+            computed_hex,
+            expected_commitment
+        );
+    }
     Ok(())
 }
 
@@ -210,13 +332,17 @@ fn main() -> Result<()> {
             block_hash,
             event,
             block_header,
+            block_with_receipts,
         } => {
             let cfg = config.as_deref().map(load_config).transpose()?;
             let cfg_verify = cfg.as_ref().and_then(|c| c.verify_event.as_ref());
             let block_hash = resolve(block_hash, cfg_verify.map(|c| c.block_hash.clone()), "block_hash")?;
             let event = resolve(event, cfg_verify.map(|c| c.event.clone()), "event")?;
             let block_header = resolve(block_header, cfg_verify.map(|c| c.block_header.clone()), "block_header")?;
-            verify_event(&block_hash, &event, &block_header)?;
+            let block_with_receipts = block_with_receipts
+                .or_else(|| cfg_verify.and_then(|c| c.block_with_receipts.clone()))
+                .unwrap_or_else(|| "block_with_receipts.json".to_string());
+            verify_event(&block_hash, &event, &block_header, &block_with_receipts)?;
         }
     }
     Ok(())

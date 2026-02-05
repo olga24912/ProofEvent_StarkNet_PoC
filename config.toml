@@ -8,3 +8,4 @@ to_block = 6195042
 block_hash = "0x6aa418a5b2fc5e9e1b47b803d842a558c5240558cb9ade950fdc7172c467cc"
 event = "event.json"
 block_header = "block_header.json"
+block_with_receipts = "block_with_receipts.json"
