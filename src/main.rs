@@ -138,6 +138,28 @@ async fn get_events(
         fs::write(header_path, serde_json::to_string_pretty(block_result)?).with_context(|| format!("write {header_path}"))?;
         eprintln!("Saved block to {}", header_path);
 
+        let receipts_body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "starknet_getBlockWithReceipts",
+            "params": { "block_id": { "block_number": block_number } },
+            "id": 1
+        });
+        let receipts_resp = client
+            .post(rpc_url)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&receipts_body)?)
+            .send()
+            .await?;
+        let receipts_text = receipts_resp.text().await?;
+        let receipts_json: serde_json::Value = serde_json::from_str(&receipts_text).context("block-with-receipts response is not JSON")?;
+        if let Some(err) = receipts_json.get("error") {
+            eprintln!("starknet_getBlockWithReceipts error (merkle proof will be unavailable): {}", err);
+        } else if let Some(receipts_result) = receipts_json.get("result") {
+            let receipts_path = "block_with_receipts.json";
+            fs::write(receipts_path, serde_json::to_string_pretty(receipts_result)?).with_context(|| format!("write {receipts_path}"))?;
+            eprintln!("Saved block with receipts to {}", receipts_path);
+        }
+
         println!("{}", ev);
     } else {
         println!("No events");
