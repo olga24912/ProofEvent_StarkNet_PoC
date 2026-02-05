@@ -1,0 +1,37 @@
+{
+  "block_hash": "0x6aa418a5b2fc5e9e1b47b803d842a558c5240558cb9ade950fdc7172c467cc",
+  "block_number": 6195041,
+  "event_commitment": "0xe57050d12faafdb4157d61d515996cf38ca09602c2d11155fdb7a7a5fd0ebe",
+  "event_count": 6,
+  "l1_da_mode": "BLOB",
+  "l1_data_gas_price": {
+    "price_in_fri": "0x444091782f",
+    "price_in_wei": "0x7b99dc"
+  },
+  "l1_gas_price": {
+    "price_in_fri": "0x4295555336f0",
+    "price_in_wei": "0x78942911"
+  },
+  "l2_gas_price": {
+    "price_in_fri": "0x1dcd65000",
+    "price_in_wei": "0x35f86"
+  },
+  "new_root": "0x68d6dc97dec30aaf0addc60d942a1ab243a1cfff31bcc6b52f4b60f41632260",
+  "parent_hash": "0x3c995efad76d5bc4fa0edb9fd37fd513919d853091ffe5a6b54eccd4359f5da",
+  "receipt_commitment": "0xc92e0ee93523c99ce7f99d6b5e9a2e19baeff048e8e87e4bc2adbb938abd6",
+  "sequencer_address": "0x1176a1bd84444c89232ec27754698e5d2e7e1a7f1539f12027f28b23ec9f3d8",
+  "starknet_version": "0.14.1",
+  "state_diff_commitment": "0x6da74a177ae0bd63cf5619a22e19c6e24b8b87ed778057e85610bd9f6efa225",
+  "state_diff_length": 6,
+  "status": "ACCEPTED_ON_L1",
+  "timestamp": 1770245151,
+  "transaction_commitment": "0x7bd521d1991c473382ab039eb94aa7d61a2b81fea8015fa064c95b93fc5364f",
+  "transaction_count": 5,
+  "transactions": [
+    "0xedf9778633d2c0fad3726ec14ac5dcda3d77c4f1975a3946468fdbd37216b6",
+    "0x4e236f62ea1d2216bb58fdbb2684a5176a7048f4ddd3ec37bed78b44a22f198",
+    "0x6e0fadc3ff08f4358c38209be685dc07507ea7e631094fceaec07ab7021d969",
+    "0x9d8cf48c873a1544fd9de0edac81c89c6139ca75478e5fca6bd9d9933898f4",
+    "0x6ecf1f5349d8670f8ca00fcd44e65b458bbcba84a96c116fff91f97ffb1d32d"
+  ]
+}
