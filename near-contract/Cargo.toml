@@ -23,3 +23,11 @@ tokio = { version = "1.38", features = ["macros", "rt-multi-thread"] }
 # use the crate directly from the upstream git repository instead.
 parity-secp256k1 = { git = "https://github.com/paritytech/rust-secp256k1.git" }
 
+[profile.release]
+# Recommended settings for NEAR contracts to produce compatible, small Wasm.
+codegen-units = 1
+opt-level = "z"
+lto = true
+debug = false
+panic = "abort"
+
