@@ -14,6 +14,12 @@ starknet-crypto = "0.8"
 
 [dev-dependencies]
 anyhow = "1"
-near-workspaces = "0.9"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+near-workspaces = "0.13"
+tokio = { version = "1.38", features = ["macros", "rt-multi-thread"] }
+
+[patch.crates-io]
+# parity-secp256k1 0.7.0 is yanked on crates.io, but older versions of
+# near-crypto / near-sdk still depend on it. This patch tells Cargo to
+# use the crate directly from the upstream git repository instead.
+parity-secp256k1 = { git = "https://github.com/paritytech/rust-secp256k1.git" }
 

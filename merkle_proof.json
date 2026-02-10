@@ -1,0 +1,21 @@
+[
+  {
+    "type": "Binary",
+    "sibling": "0x41939198aad724f83ff79a3b295a24934d4611eb5286d3dff709c1384075e12",
+    "is_left": true
+  },
+  {
+    "type": "Binary",
+    "sibling": "0x436c3abd05513b4a414623a1c255eabd1858192dfb41c70bd5389dc5853d19b",
+    "is_left": false
+  },
+  {
+    "type": "Binary",
+    "sibling": "0x2de8c4f7b72ac246a9f52bb5bec9609b69254fb419282edb94542def65e627d",
+    "is_left": true
+  },
+  {
+    "type": "Edge",
+    "n_zeros": 61
+  }
+]

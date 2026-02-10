@@ -114,14 +114,52 @@ These values (`<CONTRACT_ADDRESS>`, `<INVOKE_TX_HASH>`, block hash/number) will 
    ```bash
    cargo run -- get-events --config config.toml
    ```
-   Save the printed event to a file, e.g. `event.json`.
+   This will:
+   - call `starknet_getEvents` for the configured contract and block range;
+   - save the first returned event to `event.json`;
+   - fetch the corresponding block header and save it as `block_header.json`;
+   - fetch the block with receipts and save it as `block_with_receipts.json`.
 
-### Step 4. Verify event belongs to block (stub)
+### Step 4. Verify that the event belongs to the block
 
 To check that an event really belongs to a given block, set `[verify_event]` in `config.toml` (see above) and run:
 
+```bash
+cargo run -- verify-event --config config.toml
+```
+
+You can override any value from the CLI: `--block-hash`, `--event`, `--block-header`, `--block-with-receipts`.
+
+The command will:
+- read `event.json`, `block_header.json`, and `block_with_receipts.json`;
+- reconstruct all event hashes in the block and recompute the StarkNet event commitment as a Merkle–Patricia tree root;
+- compare the recomputed root with `event_commitment` from the block header;
+- recompute the StarkNet `block_hash` from the header fields and compare it with the expected `block_hash`;
+- save the Merkle proof for the selected event to `merkle_proof.json` (in a format that matches the NEAR contract below).
+
+If both the event commitment and the block hash match, the command prints success messages and exits with code 0; otherwise it fails with an error.
+
+### Step 5. Verify the StarkNet event using the NEAR contract code
+
+This repository also contains a small NEAR smart contract (`near-contract/`) that verifies the same StarkNet event proof.  
+We test it by calling the contract code directly from Rust tests (without spinning up a NEAR node).
+
+1. **Make sure the input JSON files exist**  
+   From the repository root, run Steps 3 and 4 first so that the following files are present:
+   - `event.json`
+   - `block_header.json`
+   - `merkle_proof.json`
+
+2. **Run the NEAR contract test**
+
+   From the repository root:
    ```bash
-   cargo run -- verify-event --config config.toml
+   cd near-contract
+   cargo test --tests
    ```
 
-   You can override any value from the CLI: `--block-hash`, `--event`, `--block-header`. The verification logic (commitment check) is not yet implemented; the command currently only loads and prints the inputs.
+   The test will:
+   - read `event.json`, `block_header.json`, and `merkle_proof.json` from the repository root;
+   - deserialize the Merkle proof into `ProofStep` (the same type used by the NEAR contract);
+   - instantiate `StarknetEventVerifier` and call `verify_starknet_event` directly;
+   - assert that the method returns `true` for these inputs.

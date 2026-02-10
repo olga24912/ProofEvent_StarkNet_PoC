@@ -211,7 +211,7 @@ fn normalize_hex(s: &str) -> String {
 
 /// ---------- Proof types for JSON argument ----------
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(crate = "near_sdk::serde", tag = "type")]
 pub enum ProofStep {
     /// Binary step: current node is on the left (is_left = true) or on the right (false),
