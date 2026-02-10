@@ -215,10 +215,8 @@ fn apply_merkle_proof(mut current: FieldElement, proof: &[ProofStep]) -> FieldEl
             ProofStep::Binary { sibling, is_left } => {
                 let sib_felt = felt_from_hex(sibling);
                 current = if *is_left {
-                    // текущий узел слева
                     poseidon_hash(current, sib_felt)
                 } else {
-                    // текущий узел справа
                     poseidon_hash(sib_felt, current)
                 };
             }
