@@ -1,21 +1,20 @@
 use near_sdk::serde::{Deserialize, Serialize};
 use near_sdk::{near, NearSchema, PanicOnDefault};
+use starknet_crypto::{poseidon_hash, poseidon_hash_many, FieldElement};
 
-/// ---------- Helper functions for Felt and StarkNet (used when verify_starknet_event is enabled) ----------
-/*
-fn felt_from_hex(s: &str) -> Felt {
-    let s = s.trim_start_matches("0x");
-    Felt::from_hex(s).expect("invalid felt hex")
+/// ---------- Helper functions for Felt and StarkNet ----------
+fn felt_from_hex(s: &str) -> FieldElement {
+    FieldElement::from_hex_be(s).expect("invalid felt hex")
 }
 
 /// ASCII string as a Felt (big-endian bytes as integer).
-fn ascii_as_felt(s: &str) -> Felt {
+fn ascii_as_felt(s: &str) -> FieldElement {
     let hex_str: String = s.bytes().map(|b| format!("{:02x}", b)).collect();
     felt_from_hex(&hex_str)
 }
 
 /// concatenated_counts: [tx_count (64b) | event_count (64b) | state_diff_length (64b) | l1_da (1b) | 0..0].
-fn concat_counts(tx_count: u64, event_count: u64, state_diff_length: u64, l1_da_mode: &str) -> Felt {
+fn concat_counts(tx_count: u64, event_count: u64, state_diff_length: u64, l1_da_mode: &str) -> FieldElement {
     let l1_da_byte: u8 = if l1_da_mode.eq_ignore_ascii_case("BLOB") {
         0b1000_0000
     } else {
@@ -38,7 +37,7 @@ fn gas_prices_hash(
     l1_data_fri: &str,
     l2_wei: &str,
     l2_fri: &str,
-) -> Felt {
+) -> FieldElement {
     let prefix = ascii_as_felt("STARKNET_GAS_PRICES0");
     let elems = [
         prefix,
@@ -55,7 +54,7 @@ fn gas_prices_hash(
 /// Block hash = Poseidon(block_hash_constant, block_number, state_root, sequencer, timestamp,
 /// concatenated_counts, state_diff_commitment, tx_commitment, event_commitment, receipt_commitment,
 /// gas_prices_hash, starknet_version_felt, 0, parent_hash).
-fn compute_block_hash(header: &serde_json::Value) -> Felt {
+fn compute_block_hash(header: &serde_json::Value) -> FieldElement {
     let block_hash_constant = ascii_as_felt("STARKNET_BLOCK_HASH1");
     let block_number = header["block_number"]
         .as_u64()
@@ -155,10 +154,10 @@ fn compute_block_hash(header: &serde_json::Value) -> Felt {
 
     let chain = [
         block_hash_constant,
-        Felt::from(block_number),
+        FieldElement::from(block_number),
         felt_from_hex(state_root),
         felt_from_hex(sequencer),
-        Felt::from(timestamp),
+        FieldElement::from(timestamp),
         concat,
         felt_from_hex(state_diff_commitment),
         felt_from_hex(tx_commitment),
@@ -166,25 +165,25 @@ fn compute_block_hash(header: &serde_json::Value) -> Felt {
         felt_from_hex(receipt_commitment),
         gas_hash,
         version_felt,
-        Felt::ZERO,
+        FieldElement::ZERO,
         felt_from_hex(parent_hash),
     ];
     poseidon_hash_many(&chain)
 }
 
 /// Event hash per sequencer: Poseidon(from_address, tx_hash, num_keys, key0.., num_data, data0..).
-fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Felt {
+fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> FieldElement {
     let from_addr = ev["from_address"]
         .as_str()
         .expect("event missing from_address");
     let keys_arr = ev["keys"].as_array().expect("event missing keys");
     let data_arr = ev["data"].as_array().expect("event missing data");
 
-    let keys: Vec<Felt> = keys_arr
+    let keys: Vec<FieldElement> = keys_arr
         .iter()
         .map(|v| felt_from_hex(v.as_str().expect("key not string")))
         .collect();
-    let data: Vec<Felt> = data_arr
+    let data: Vec<FieldElement> = data_arr
         .iter()
         .map(|v| felt_from_hex(v.as_str().expect("data elem not string")))
         .collect();
@@ -192,10 +191,10 @@ fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Felt {
     let from_f = felt_from_hex(from_addr);
     let tx_f = felt_from_hex(tx_hash);
 
-    let mut elements: Vec<Felt> = vec![from_f, tx_f];
-    elements.push(Felt::from(keys.len() as u64));
+    let mut elements: Vec<FieldElement> = vec![from_f, tx_f];
+    elements.push(FieldElement::from(keys.len() as u64));
     elements.extend(keys.iter().copied());
-    elements.push(Felt::from(data.len() as u64));
+    elements.push(FieldElement::from(data.len() as u64));
     elements.extend(data.iter().copied());
     poseidon_hash_many(&elements)
 }
@@ -210,7 +209,7 @@ fn normalize_hex(s: &str) -> String {
 /// ---------- Proof types (ProofStep moved below comment for export) ----------
 
 /// Apply Merkle proof to a leaf and obtain the root.
-fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
+fn apply_merkle_proof(mut current: FieldElement, proof: &[ProofStep]) -> FieldElement {
     for step in proof {
         match step {
             ProofStep::Binary { sibling, is_left } => {
@@ -224,14 +223,13 @@ fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
                 };
             }
             ProofStep::Edge { n_zeros } => {
-                let child_and_path = poseidon_hash(current, Felt::ZERO);
-                current = child_and_path + Felt::from(*n_zeros as u64);
+                let child_and_path = poseidon_hash(current, FieldElement::ZERO);
+                current = child_and_path + FieldElement::from(*n_zeros as u64);
             }
         }
     }
     current
 }
-*/
 
 /// Proof type for Merkle path (used by verify_starknet_event and by tests).
 #[derive(Serialize, Deserialize, Clone, NearSchema)]
@@ -253,7 +251,7 @@ impl StarknetEventVerifier {
     pub fn new() -> Self {
         Self {}
     }
-/*
+
     /// Verify one StarkNet event:
     /// - `block_header` — JSON with the same fields as starknet_getBlockWithTxHashes.
     /// - `block_hash` — expected block hash.
@@ -305,6 +303,6 @@ impl StarknetEventVerifier {
         }
 
         true
-    }*/
+    }
 }
 

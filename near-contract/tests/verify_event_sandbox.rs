@@ -4,19 +4,13 @@ use serde_json::Value;
 use starknet_event_verifier::ProofStep;
 
 /// Full end-to-end test using NEAR sandbox:
-/// - deploy the compiled contract Wasm,
-/// - call `verify_starknet_event` as a view and as a call,
-/// - print the gas used by the call.
+/// - deploy the compiled contract Wasm (built with Rust 1.86 and starknet-crypto 0.6),
+/// - call `new`, then `verify_starknet_event` as view and as call,
+/// - print gas used by the call.
 ///
-/// NOTE: Temporarily ignored because the Wasm produced by
-/// the current toolchain (`starknet-crypto` → `lambdaworks-math`
-/// + `time`) requires a newer Rust than the NEAR VM supports.
-/// The VM fails at deploy with:
-/// `CompilationError(PrepareError(Deserialization))`,
-/// so `new` is never actually called.
-/// The offchain test `verify_event.rs` still checks the logic.
+/// Requires: run `cargo near build non-reproducible-wasm` in near-contract/ first.
+/// Input files: ../block_header.json, ../event.json, ../merkle_proof.json (from repo root CLI).
 #[tokio::test]
-#[ignore = "NEAR sandbox cannot deserialize Wasm built with current Rust/tooling"]
 async fn verify_starknet_event_in_sandbox() -> Result<()> {
     // 0) Debug: print current working directory and a quick dir listing.
     let cwd = std::env::current_dir()?;
