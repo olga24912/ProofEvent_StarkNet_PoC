@@ -1,9 +1,8 @@
 use near_sdk::serde::{Deserialize, Serialize};
 use near_sdk::{near, NearSchema, PanicOnDefault};
-use starknet_crypto::{poseidon_hash, poseidon_hash_many, Felt};
 
-/// ---------- Helper functions for Felt and StarkNet ----------
-
+/// ---------- Helper functions for Felt and StarkNet (used when verify_starknet_event is enabled) ----------
+/*
 fn felt_from_hex(s: &str) -> Felt {
     let s = s.trim_start_matches("0x");
     Felt::from_hex(s).expect("invalid felt hex")
@@ -247,7 +246,7 @@ fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
     }
     current
 }
-
+*/
 /// ---------- NEAR contract ----------
 
 #[near(contract_state)]
@@ -260,7 +259,7 @@ impl StarknetEventVerifier {
     pub fn new() -> Self {
         Self {}
     }
-
+/*
     /// Verify one StarkNet event:
     /// - `block_header` — JSON with the same fields as starknet_getBlockWithTxHashes.
     /// - `block_hash` — expected block hash.
@@ -312,6 +311,6 @@ impl StarknetEventVerifier {
         }
 
         true
-    }
+    }*/
 }
 
