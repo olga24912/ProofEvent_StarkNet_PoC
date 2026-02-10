@@ -218,62 +218,141 @@ fn event_hash(ev: &serde_json::Value, tx_hash: &str) -> Result<Felt> {
 /// Events commitment = root of height-64 Merkle–Patricia tree (sequencer uses this, not plain binary).
 /// Leaf at index i = event hash of the i'th event. Empty tree → ZERO.
 /// Node hash: binary = H(left, right); edge (single child) = H(child, 0) + n_zeros.
+const EVENTS_TREE_HEIGHT: u8 = 64;
+
 enum SubTreeSplitting {
     PartitionPoint(usize),
     CommonZerosPrefix(u8),
 }
 
+fn bit_at(key: u64, height: u8) -> bool {
+    ((key >> (63 - height)) & 1) == 1
+}
+
+fn events_get_splitting(leaves: &[(u64, Felt)], height: u8) -> SubTreeSplitting {
+    let pp = leaves.partition_point(|e| !bit_at(e.0, height));
+    if pp < leaves.len() {
+        return SubTreeSplitting::PartitionPoint(pp);
+    }
+    let mut n_zeros = 1u8;
+    let mut h = height + 1;
+    while h < EVENTS_TREE_HEIGHT {
+        if bit_at(leaves.last().expect("non-empty").0, h) {
+            break;
+        }
+        n_zeros += 1;
+        h += 1;
+    }
+    SubTreeSplitting::CommonZerosPrefix(n_zeros)
+}
+
+fn events_get_edge_hash(leaves: &[(u64, Felt)], height: u8, n_zeros: u8) -> Felt {
+    let child = events_get_hash(leaves, height + n_zeros);
+    let child_and_path = poseidon_hash(child, Felt::ZERO);
+    child_and_path + Felt::from(n_zeros as u64)
+}
+
+fn events_get_binary_hash(leaves: &[(u64, Felt)], height: u8, partition_point: usize) -> Felt {
+    let zero_hash = events_get_hash(&leaves[..partition_point], height + 1);
+    let one_hash = events_get_hash(&leaves[partition_point..], height + 1);
+    poseidon_hash(zero_hash, one_hash)
+}
+
+fn events_get_hash(leaves: &[(u64, Felt)], height: u8) -> Felt {
+    if height == EVENTS_TREE_HEIGHT {
+        return leaves.first().expect("non-empty").1;
+    }
+    match events_get_splitting(leaves, height) {
+        SubTreeSplitting::PartitionPoint(pp) => events_get_binary_hash(leaves, height, pp),
+        SubTreeSplitting::CommonZerosPrefix(n_zeros) => events_get_edge_hash(leaves, height, n_zeros),
+    }
+}
+
 fn events_merkle_root(event_hashes: &[Felt], n: usize) -> Felt {
-    const TREE_HEIGHT: u8 = 64;
     if n == 0 {
         return Felt::ZERO;
     }
     let leaves: Vec<(u64, Felt)> = (0..n as u64).zip(event_hashes.iter().copied()).collect();
+    events_get_hash(&leaves, 0)
+}
 
-    fn bit_at(key: u64, height: u8) -> bool {
-        ((key >> (63 - height)) & 1) == 1
+#[derive(Debug)]
+enum EventsMerkleProofNode {
+    /// A binary node where the path goes either to the left (is_left = true) or right (is_left = false) child.
+    Binary {
+        height: u8,
+        sibling: Felt,
+        is_left: bool,
+    },
+    /// A compressed edge consisting of `n_zeros` zero bits in the key.
+    Edge {
+        height: u8,
+        n_zeros: u8,
+    },
+}
+
+fn events_get_hash_and_proof(
+    leaves: &[(u64, Felt)],
+    height: u8,
+    index: u64,
+    proof: &mut Vec<EventsMerkleProofNode>,
+) -> Felt {
+    if height == EVENTS_TREE_HEIGHT {
+        let leaf = leaves
+            .iter()
+            .find(|(k, _)| *k == index)
+            .expect("leaf not found for index");
+        return leaf.1;
     }
 
-    fn get_hash(leaves: &[(u64, Felt)], height: u8) -> Felt {
-        if height == TREE_HEIGHT {
-            return leaves.first().expect("non-empty").1;
-        }
-        match get_splitting(leaves, height) {
-            SubTreeSplitting::PartitionPoint(pp) => get_binary_hash(leaves, height, pp),
-            SubTreeSplitting::CommonZerosPrefix(n_zeros) => get_edge_hash(leaves, height, n_zeros),
-        }
-    }
-
-    fn get_splitting(leaves: &[(u64, Felt)], height: u8) -> SubTreeSplitting {
-        let pp = leaves.partition_point(|e| !bit_at(e.0, height));
-        if pp < leaves.len() {
-            return SubTreeSplitting::PartitionPoint(pp);
-        }
-        let mut n_zeros = 1u8;
-        let mut h = height + 1;
-        while h < TREE_HEIGHT {
-            if bit_at(leaves.last().expect("non-empty").0, h) {
-                break;
+    match events_get_splitting(leaves, height) {
+        SubTreeSplitting::PartitionPoint(pp) => {
+            let (zero_leaves, one_leaves) = leaves.split_at(pp);
+            let bit = bit_at(index, height);
+            if !bit {
+                let child_hash = events_get_hash_and_proof(zero_leaves, height + 1, index, proof);
+                let sibling_hash = events_get_hash(one_leaves, height + 1);
+                proof.push(EventsMerkleProofNode::Binary {
+                    height,
+                    sibling: sibling_hash,
+                    is_left: true,
+                });
+                poseidon_hash(child_hash, sibling_hash)
+            } else {
+                let sibling_hash = events_get_hash(zero_leaves, height + 1);
+                let child_hash = events_get_hash_and_proof(one_leaves, height + 1, index, proof);
+                proof.push(EventsMerkleProofNode::Binary {
+                    height,
+                    sibling: sibling_hash,
+                    is_left: false,
+                });
+                poseidon_hash(sibling_hash, child_hash)
             }
-            n_zeros += 1;
-            h += 1;
         }
-        SubTreeSplitting::CommonZerosPrefix(n_zeros)
+        SubTreeSplitting::CommonZerosPrefix(n_zeros) => {
+            let child_hash = events_get_hash_and_proof(leaves, height + n_zeros, index, proof);
+            proof.push(EventsMerkleProofNode::Edge { height, n_zeros });
+            let child_and_path = poseidon_hash(child_hash, Felt::ZERO);
+            child_and_path + Felt::from(n_zeros as u64)
+        }
     }
+}
 
-    fn get_edge_hash(leaves: &[(u64, Felt)], height: u8, n_zeros: u8) -> Felt {
-        let child = get_hash(leaves, height + n_zeros);
-        let child_and_path = poseidon_hash(child, Felt::ZERO);
-        child_and_path + Felt::from(n_zeros as u64)
+fn events_merkle_proof(
+    event_hashes: &[Felt],
+    n: usize,
+    index: usize,
+) -> Result<(Felt, Vec<EventsMerkleProofNode>)> {
+    if n == 0 {
+        bail!("cannot build proof for empty events tree");
     }
-
-    fn get_binary_hash(leaves: &[(u64, Felt)], height: u8, partition_point: usize) -> Felt {
-        let zero_hash = get_hash(&leaves[..partition_point], height + 1);
-        let one_hash = get_hash(&leaves[partition_point..], height + 1);
-        poseidon_hash(zero_hash, one_hash)
+    if index >= n {
+        bail!("event index {} out of bounds for {} events", index, n);
     }
-
-    get_hash(&leaves, 0)
+    let leaves: Vec<(u64, Felt)> = (0..n as u64).zip(event_hashes.iter().copied()).collect();
+    let mut proof = Vec::new();
+    let root = events_get_hash_and_proof(&leaves, 0, index as u64, &mut proof);
+    Ok((root, proof))
 }
 
 async fn get_events(
@@ -375,10 +454,15 @@ async fn get_events(
 
 fn verify_event(
     expected_block_hash: &str,
-    _event_path: &str,
+    event_path: &str,
     block_header_path: &str,
     block_with_receipts_path: &str,
 ) -> Result<()> {
+    let event_json: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(event_path).with_context(|| format!("read event: {event_path}"))?,
+    )
+    .with_context(|| format!("parse event JSON: {event_path}"))?;
+
     let header_json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(block_header_path).with_context(|| format!("read block header: {block_header_path}"))?)
             .with_context(|| format!("parse block header JSON: {block_header_path}"))?;
@@ -396,6 +480,47 @@ fn verify_event(
         .get("transactions")
         .and_then(|v| v.as_array())
         .context("block_with_receipts has no transactions")?;
+
+    // Determine the global event index within the block for the given event.
+    let tx_hash = event_json
+        .get("transaction_hash")
+        .and_then(|v| v.as_str())
+        .context("event JSON missing transaction_hash")?;
+    let local_event_index = event_json
+        .get("event_index")
+        .and_then(|v| v.as_u64())
+        .context("event JSON missing event_index")? as usize;
+
+    let mut global_event_index: Option<usize> = None;
+    let mut prefix_events = 0usize;
+    for tx in transactions {
+        let receipt = tx.get("receipt").context("tx missing receipt")?;
+        let r_tx_hash = receipt
+            .get("transaction_hash")
+            .and_then(|v| v.as_str())
+            .context("receipt missing transaction_hash")?;
+        let events = receipt
+            .get("events")
+            .and_then(|v| v.as_array())
+            .context("receipt missing events")?;
+
+        if r_tx_hash == tx_hash {
+            if local_event_index >= events.len() {
+                bail!(
+                    "event_index {} out of bounds for tx with {} events",
+                    local_event_index,
+                    events.len()
+                );
+            }
+            global_event_index = Some(prefix_events + local_event_index);
+            break;
+        } else {
+            prefix_events += events.len();
+        }
+    }
+
+    let global_event_index =
+        global_event_index.context("event transaction_hash not found in block_with_receipts")?;
 
     let mut events_in_order: Vec<serde_json::Value> = Vec::new();
     for tx in transactions {
@@ -418,12 +543,43 @@ fn verify_event(
 
     eprintln!("event_hashes: {:?}", event_hashes);
 
-    let computed_root = events_merkle_root(&event_hashes, n);
+    // Build Merkle proof for the target event and compute the commitment root via the same traversal.
+    let (computed_root, proof_nodes) = events_merkle_proof(&event_hashes, n, global_event_index)?;
     let computed_hex = format!("0x{:x}", computed_root);
 
     eprintln!("Events in block: {}", n);
     eprintln!("Expected event_commitment: {}", expected_commitment);
     eprintln!("Computed Merkle root:       {}", computed_hex);
+
+    println!("Merkle proof for event at global index {}:", global_event_index);
+    println!(
+        "  leaf_hash: 0x{:x}",
+        event_hashes
+            .get(global_event_index)
+            .expect("event_hashes index in bounds")
+    );
+    println!("  path:");
+    for (i, node) in proof_nodes.iter().enumerate() {
+        match node {
+            EventsMerkleProofNode::Binary {
+                height,
+                sibling,
+                is_left,
+            } => {
+                let dir = if *is_left { "left" } else { "right" };
+                println!(
+                    "    {}: Binary node at height {} (current is {}, sibling = 0x{:x})",
+                    i, height, dir, sibling
+                );
+            }
+            EventsMerkleProofNode::Edge { height, n_zeros } => {
+                println!(
+                    "    {}: Edge node at height {} ({} zero bits)",
+                    i, height, n_zeros
+                );
+            }
+        }
+    }
 
     let expected = expected_commitment.trim_start_matches("0x").to_lowercase();
     let computed = computed_hex.trim_start_matches("0x").to_lowercase();
