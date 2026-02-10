@@ -110,36 +110,33 @@ async fn verify_starknet_event_in_sandbox() -> Result<()> {
 
     let proof: Vec<ProofStep> = serde_json::from_str(&proof_json)?;
 
-    // 5) First, check via a view call that the method returns true.
-    let res_view_details = contract
-        .view("verify_starknet_event")
-        .args_json((block_header.clone(), block_hash.clone(), event.clone(), proof.clone()))
-        .await?;
-    let res_view: bool = res_view_details.json()?;
-
-    assert!(
-        res_view,
-        "verify_starknet_event view call should return true for valid inputs"
-    );
-
-    // 6) Now invoke the same method as a regular call to measure gas.
-    //    We call it via a dummy account created by the worker.
+    // 5) Invoke verify_starknet_event as a call with max_gas (default 10 Tgas is too low; we need ~12+ Tgas).
     let caller = worker.dev_create_account().await?;
     let call_outcome = caller
         .call(contract.id(), "verify_starknet_event")
-        .args_json((block_header, block_hash, event, proof))
+        .args_json((block_header.clone(), block_hash.clone(), event.clone(), proof.clone()))
+        .max_gas()
         .transact()
         .await?;
 
-    // The top-level transaction outcome contains total gas burnt.
     let total_gas_burnt = call_outcome.total_gas_burnt;
     println!("verify_starknet_event gas burnt: {}", total_gas_burnt);
 
-    // We also expect the call to succeed and return `true`.
     let result: bool = call_outcome.json()?;
     assert!(
         result,
         "verify_starknet_event call should return true for valid inputs"
+    );
+
+    // 6) Optionally check via a view call (may hit gas limit if view default is low).
+    let res_view_details = contract
+        .view("verify_starknet_event")
+        .args_json((block_header, block_hash, event, proof))
+        .await?;
+    let res_view: bool = res_view_details.json()?;
+    assert!(
+        res_view,
+        "verify_starknet_event view call should return true for valid inputs"
     );
 
     Ok(())
