@@ -1,6 +1,5 @@
-use near_sdk::borsh::{self, BorshDeserialize, BorshSerialize};
 use near_sdk::serde::{Deserialize, Serialize};
-use near_sdk::{near_bindgen, PanicOnDefault};
+use near_sdk::{near, NearSchema, PanicOnDefault};
 use starknet_crypto::{poseidon_hash, poseidon_hash_many, Felt};
 
 /// ---------- Helper functions for Felt and StarkNet ----------
@@ -211,7 +210,7 @@ fn normalize_hex(s: &str) -> String {
 
 /// ---------- Proof types for JSON argument ----------
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, NearSchema)]
 #[serde(crate = "near_sdk::serde", tag = "type")]
 pub enum ProofStep {
     /// Binary step: current node is on the left (is_left = true) or on the right (false),
@@ -251,11 +250,11 @@ fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
 
 /// ---------- NEAR contract ----------
 
-#[near_bindgen]
-#[derive(BorshDeserialize, BorshSerialize, PanicOnDefault)]
+#[near(contract_state)]
+#[derive(PanicOnDefault)]
 pub struct StarknetEventVerifier {}
 
-#[near_bindgen]
+#[near]
 impl StarknetEventVerifier {
     #[init]
     pub fn new() -> Self {

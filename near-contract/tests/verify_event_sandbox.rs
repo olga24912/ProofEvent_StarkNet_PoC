@@ -30,9 +30,11 @@ async fn verify_starknet_event_in_sandbox() -> Result<()> {
     //   cd near-contract
     //   cargo build --target wasm32-unknown-unknown --release
     // File name follows Cargo's convention: crate name with `_` and `.wasm` suffix.
-    let wasm_path = "target/wasm32-unknown-unknown/release/starknet_event_verifier.wasm";
+    // Wasm built by `cargo near build` is placed under `target/near/`.
+    // Make sure to run `cargo near build` in `near-contract/` before this test.
+    let wasm_path = "target/near/starknet-event-verifier.wasm";
     let wasm_meta = std::fs::metadata(wasm_path)
-        .expect("Wasm not found: run `cargo build --target wasm32-unknown-unknown --release` in near-contract/");
+        .expect("Wasm not found: run `cargo near build` in near-contract/");
     println!(
         "verify_starknet_event_in_sandbox: wasm path = {}, size = {} bytes",
         wasm_path,
