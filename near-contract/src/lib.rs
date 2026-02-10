@@ -207,22 +207,7 @@ fn normalize_hex(s: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// ---------- Proof types for JSON argument ----------
-
-#[derive(Serialize, Deserialize, Clone, NearSchema)]
-#[serde(crate = "near_sdk::serde", tag = "type")]
-pub enum ProofStep {
-    /// Binary step: current node is on the left (is_left = true) or on the right (false),
-    /// sibling is the neighbor hash.
-    Binary {
-        sibling: String, // hex Felt
-        is_left: bool,
-    },
-    /// Edge node (compressed path of n_zeros zero bits).
-    Edge {
-        n_zeros: u8,
-    },
-}
+/// ---------- Proof types (ProofStep moved below comment for export) ----------
 
 /// Apply Merkle proof to a leaf and obtain the root.
 fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
@@ -247,6 +232,15 @@ fn apply_merkle_proof(mut current: Felt, proof: &[ProofStep]) -> Felt {
     current
 }
 */
+
+/// Proof type for Merkle path (used by verify_starknet_event and by tests).
+#[derive(Serialize, Deserialize, Clone, NearSchema)]
+#[serde(crate = "near_sdk::serde", tag = "type")]
+pub enum ProofStep {
+    Binary { sibling: String, is_left: bool },
+    Edge { n_zeros: u8 },
+}
+
 /// ---------- NEAR contract ----------
 
 #[near(contract_state)]
