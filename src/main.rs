@@ -291,6 +291,18 @@ enum EventsMerkleProofNode {
     },
 }
 
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "type")]
+enum SerializableProofStep {
+    Binary {
+        sibling: String,
+        is_left: bool,
+    },
+    Edge {
+        n_zeros: u8,
+    },
+}
+
 fn events_get_hash_and_proof(
     leaves: &[(u64, Felt)],
     height: u8,
@@ -551,35 +563,28 @@ fn verify_event(
     eprintln!("Expected event_commitment: {}", expected_commitment);
     eprintln!("Computed Merkle root:       {}", computed_hex);
 
-    println!("Merkle proof for event at global index {}:", global_event_index);
-    println!(
-        "  leaf_hash: 0x{:x}",
-        event_hashes
-            .get(global_event_index)
-            .expect("event_hashes index in bounds")
-    );
-    println!("  path:");
-    for (i, node) in proof_nodes.iter().enumerate() {
-        match node {
+    // Save Merkle proof in JSON format compatible with the NEAR contract.
+    let serializable_proof: Vec<SerializableProofStep> = proof_nodes
+        .iter()
+        .map(|node| match node {
             EventsMerkleProofNode::Binary {
-                height,
                 sibling,
                 is_left,
-            } => {
-                let dir = if *is_left { "left" } else { "right" };
-                println!(
-                    "    {}: Binary node at height {} (current is {}, sibling = 0x{:x})",
-                    i, height, dir, sibling
-                );
-            }
-            EventsMerkleProofNode::Edge { height, n_zeros } => {
-                println!(
-                    "    {}: Edge node at height {} ({} zero bits)",
-                    i, height, n_zeros
-                );
-            }
-        }
-    }
+                ..
+            } => SerializableProofStep::Binary {
+                sibling: format!("0x{:x}", sibling),
+                is_left: *is_left,
+            },
+            EventsMerkleProofNode::Edge { n_zeros, .. } => SerializableProofStep::Edge { n_zeros: *n_zeros },
+        })
+        .collect();
+    let proof_path = "merkle_proof.json";
+    fs::write(
+        proof_path,
+        serde_json::to_string_pretty(&serializable_proof)?,
+    )
+    .with_context(|| format!("write {proof_path}"))?;
+    eprintln!("Saved Merkle proof to {}", proof_path);
 
     let expected = expected_commitment.trim_start_matches("0x").to_lowercase();
     let computed = computed_hex.trim_start_matches("0x").to_lowercase();
